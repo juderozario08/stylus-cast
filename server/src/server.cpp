@@ -126,7 +126,7 @@ std::string formatIpv4(const in_addr& addr) {
 
 Server::Server(const ServerConfig& config, ScreenRect activeRect, ScreenRect monitorBounds, uintptr_t targetMonitor)
     : config_(config),
-      buffer_(config.delayUs),
+      buffer_(config.delayUs), // switched per link when a stream starts
       smoother_(config.smoothing, static_cast<double>(activeRect.width), static_cast<double>(activeRect.height)),
       injector_(activeRect, monitorBounds, targetMonitor, config.dryRun) {}
 
@@ -559,6 +559,8 @@ void Server::handlePacket(const uint8_t* data, size_t size, const in_addr& from,
             ++stale_;
             return;
         case Verdict::NewSession:
+            // A cable has no network jitter to hide, so USB plays samples as soon as they arrive.
+            buffer_.setDelay(isUsb ? 0 : config_.delayUs);
             buffer_.reset();
             smoother_.reset();
             injector_.streamLost();

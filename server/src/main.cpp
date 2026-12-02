@@ -31,7 +31,9 @@ stylus_cast::DisplayInfo selectDisplay(stylus_cast::ServerConfig&               
 }
 
 void printBanner(const stylus_cast::ServerConfig& config, const stylus_cast::ScreenRect& rect) {
-    const std::string delay = config.delayUs < 0 ? "auto" : std::to_string(config.delayUs / 1000) + " ms";
+    const std::string delay = std::string("none over USB, ") +
+                              (config.delayUs < 0 ? "auto" : std::to_string(config.delayUs / 1000) + " ms") +
+                              " over Wi-Fi";
 #ifdef _WIN32
     const char* title       = " Stylus-Cast Windows Server Started\n";
     const char* nativeMode  = "Windows Ink Synthetic Pen (PT_PEN)";

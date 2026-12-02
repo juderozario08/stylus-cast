@@ -156,10 +156,29 @@ void fillsGapsWithACurve() {
     CHECK(worst < 0.0030);
 }
 
-void passThroughAndLegacy() {
+void zeroDelayAndLegacy() {
     JitterBuffer off(0);
     off.push(at(PACKET_TYPE_MOVE, 0.5), ticks(5'000), 10'000);
     CHECK(off.popDue(10'000).has_value());
+
+    // A burst (one TCP read) plays at once, spaced 1ms apart, with pen timing kept for smoothing.
+    JitterBuffer usb(0);
+    usb.push(at(PACKET_TYPE_DOWN, 0.1), ticks(100'000), 200'000);
+    usb.push(at(PACKET_TYPE_MOVE, 0.2), ticks(104'000), 200'000);
+    const auto first  = usb.popDue(200'000);
+    const auto second = usb.popDue(201'000);
+    CHECK(first.has_value() && second.has_value());
+    CHECK(second->timeUs - first->timeUs == 4'000);
+    CHECK(usb.lateCount() == 0);
+
+    // Switching links: auto keeps what it learned, a fixed value replaces it.
+    JitterBuffer link;
+    link.setDelay(0);
+    CHECK(link.delayUs() == 0);
+    link.setDelay(JitterBuffer::AUTO_DELAY);
+    CHECK(link.delayUs() == JitterBuffer::START_AUTO_DELAY);
+    link.setDelay(15'000);
+    CHECK(link.delayUs() == 15'000);
 
     JitterBuffer legacy(10'000); // client without timestamps
     legacy.push(at(PACKET_TYPE_MOVE, 0.5), 0, 10'000);
@@ -178,7 +197,7 @@ void jitterBufferTests() {
     adaptsBetweenStrokesOnly();
     timestampWraps();
     fillsGapsWithACurve();
-    passThroughAndLegacy();
+    zeroDelayAndLegacy();
 }
 
 } // namespace stylus_cast::test

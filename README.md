@@ -5,7 +5,7 @@ Stylus-Cast turns a Samsung Galaxy phone with an S-Pen into an offline, zero-los
 - **Zero-Loss USB Mode (No Hotspot Required):** Plug in a USB cable with USB Debugging enabled. The server automatically sets up `adb reverse` and receives stylus packets over a `TCP_NODELAY` USB stream (`Lost: 0`) with no Wi-Fi or Mobile Hotspot needed.
 - **Direct Wireless Fallback (5 GHz Mobile Hotspot):** When unplugged, uses a direct **5 GHz Mobile Hotspot** (or LAN) with 16-byte little-endian UDP datagrams and 1 Hz discovery beacons.
 - **240Hz–360Hz S-Pen Capture:** Requests unbuffered stylus dispatch (`requestUnbufferedDispatch(SOURCE_STYLUS)`), rejects palm and finger touches (`TOOL_TYPE_STYLUS` / `TOOL_TYPE_ERASER`), unrolls every historical `MotionEvent` sample (`0 until event.historySize`), and streams packets from a zero-allocation lock-free ring buffer.
-- **Even Strokes & Unified Server Pipeline:** A single cross-platform `server/` codebase runs the exact same jitter buffer, parabolic gap interpolation, One Euro stroke smoother, and press/drag/release state machine on both macOS and Windows. Tune with `--delay` and `--smooth`.
+- **Even Strokes & Unified Server Pipeline:** A single cross-platform `server/` codebase runs the exact same jitter buffer, parabolic gap interpolation, One Euro stroke smoother, and press/drag/release state machine on both macOS and Windows. The defaults are the best settings, so no options are needed: over USB nothing is held back, over Wi-Fi a small delay (6–45 ms, adjusted automatically) hides network jitter, and light smoothing is on for both. `--delay` and `--smooth` are only manual overrides.
 - **Native Stylus Input:**
   - **macOS:** Injects CoreGraphics `CGEvent` events with `kCGEventMouseSubtypeTabletPoint`, `kCGMouseEventPressure`, `kCGTabletEventPointPressure`, `kCGTabletEventTiltX`, and `kCGTabletEventTiltY` at `kCGHIDEventTap` (with zero local event suppression delay), plus tablet proximity events so apps can tell the pen tip from the eraser.
   - **Windows:** Injects native Windows Ink `PT_PEN` pointer events (`CreateSyntheticPointerDevice2` / `InjectSyntheticPointerInput`, Windows 10 1809+) with 1024-level pressure, `tiltX`/`tiltY`, hover, barrel button right-click/right-drag, and inverted eraser flags. Holding the barrel button when the pen touches down makes that stroke a right-click/right-drag.
@@ -103,7 +103,8 @@ ctest --test-dir build --output-on-failure
 ```text
 stylus-cast-server [options]
 
-  --delay <ms|auto>      Constant playout delay that hides Wi-Fi jitter; 0 = off (default: auto)
+  --delay <ms|auto>      Wi-Fi playout delay that hides jitter; 0 = off (default: auto).
+                         USB never adds a delay.
   --smooth <0-10>        Stroke smoothing; 0 = off (default: 4)
   --port <port>          UDP and USB/TCP port for 16-byte stylus packets (default: 9000)
   --beacon-port <port>   UDP broadcast port for 1Hz discovery beacon (default: 9001)

@@ -17,7 +17,9 @@ struct JitterStats {
     double maxMs = 0.0;
 };
 
-// Trades a small constant delay for even timing. Samples are replayed at the spacing the
+// Trades a small constant delay for even timing. With a delay of 0 nothing is held back, but
+// samples still keep the pen's own timing so smoothing and gap filling work.
+// Samples are replayed at the spacing the
 // pen produced them with, `delay` after the fastest observed transit, so network stalls and
 // bursts shorter than the delay are invisible. Gaps in a stroke (lost packets, slow
 // digitizer) are filled with a curve instead of a straight segment.
@@ -28,8 +30,12 @@ public:
     static constexpr int64_t MAX_AUTO_DELAY   = 45'000;
     static constexpr int64_t START_AUTO_DELAY = 20'000;
 
-    // delayUs: AUTO_DELAY adapts between strokes; 0 disables buffering; otherwise fixed.
+    // delayUs: AUTO_DELAY adapts between strokes; 0 adds no delay; otherwise fixed.
     explicit JitterBuffer(int64_t delayUs = AUTO_DELAY);
+
+    // Changes the delay, e.g. when the link switches between USB and Wi-Fi. Switching to
+    // AUTO_DELAY while already automatic keeps the delay learned so far.
+    void setDelay(int64_t delayUs);
 
     void push(PenSample sample, uint16_t timestamp, int64_t arrivalUs);
 
@@ -59,7 +65,7 @@ private:
 
     static constexpr size_t JITTER_WINDOW = 1024;
 
-    const bool auto_;
+    bool       auto_;
     int64_t    delayUs_;
 
     std::deque<Queued> queue_;

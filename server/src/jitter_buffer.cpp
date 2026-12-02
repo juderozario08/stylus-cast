@@ -44,6 +44,18 @@ double lerp(double a, double b, double t) {
 JitterBuffer::JitterBuffer(int64_t delayUs)
     : auto_(delayUs < 0), delayUs_(delayUs < 0 ? START_AUTO_DELAY : delayUs) {}
 
+void JitterBuffer::setDelay(int64_t delayUs) {
+    if (delayUs < 0) {
+        if (!auto_) {
+            auto_    = true;
+            delayUs_ = START_AUTO_DELAY;
+        }
+    } else {
+        auto_    = false;
+        delayUs_ = delayUs;
+    }
+}
+
 void JitterBuffer::reset() {
     queue_.clear();
     haveClock_ = false;
@@ -142,13 +154,6 @@ void JitterBuffer::interpolateTo(const PenSample& sample, int64_t offsetUs, int6
 }
 
 void JitterBuffer::push(PenSample sample, uint16_t timestamp, int64_t arrivalUs) {
-    if (delayUs_ == 0 && !auto_) { // pass-through
-        sample.timeUs = arrivalUs;
-        lastDueUs_    = arrivalUs;
-        queue_.push_back({sample, arrivalUs});
-        return;
-    }
-
     int64_t offset = 0;
     if (timestamp == 0) { // client without timestamps: arrival time is the best available
         sample.timeUs = arrivalUs;
@@ -164,7 +169,7 @@ void JitterBuffer::push(PenSample sample, uint16_t timestamp, int64_t arrivalUs)
     }
 
     const int64_t ideal = sample.timeUs + offset + delayUs_;
-    if (arrivalUs > ideal) {
+    if (delayUs_ > 0 && arrivalUs > ideal) { // with no delay, nothing can be late
         ++late_;
     }
 
