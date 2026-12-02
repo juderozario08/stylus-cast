@@ -63,11 +63,7 @@ debug:
 release:
 	cmake -E chdir $(CLIENT_DIR) $(GRADLEW) assembleRelease --no-daemon
 	cmake -E make_directory $(DIST_DIR)
-ifeq ($(OS),Windows_NT)
-	@if exist "$(subst /,\,$(APK_OUT_DIR)/release/app-release.apk)" (cmake -E copy_if_different $(APK_OUT_DIR)/release/app-release.apk $(DIST_DIR)/stylus-cast-release.apk) else (cmake -E copy_if_different $(APK_OUT_DIR)/release/app-release-unsigned.apk $(DIST_DIR)/stylus-cast-release-unsigned.apk)
-else
-	@if [ -f "$(APK_OUT_DIR)/release/app-release.apk" ]; then cmake -E copy_if_different $(APK_OUT_DIR)/release/app-release.apk $(DIST_DIR)/stylus-cast-release.apk; else cmake -E copy_if_different $(APK_OUT_DIR)/release/app-release-unsigned.apk $(DIST_DIR)/stylus-cast-release-unsigned.apk; fi
-endif
+	cmake -E copy_if_different $(APK_OUT_DIR)/release/app-release.apk $(DIST_DIR)/stylus-cast-release.apk
 
 server:
 	$(MAKE) -C server
