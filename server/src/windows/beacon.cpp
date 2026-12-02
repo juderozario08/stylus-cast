@@ -108,6 +108,8 @@ void Beacon::run() {
         std::cerr << "[Beacon] Failed to create UDP broadcast socket (WSA " << ::WSAGetLastError() << ")\n";
         return;
     }
+    // Keep it out of the adb processes the server starts
+    ::SetHandleInformation(reinterpret_cast<HANDLE>(sock), HANDLE_FLAG_INHERIT, 0);
     const BOOL enable = TRUE;
     if (::setsockopt(sock, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&enable), sizeof(enable)) ==
         SOCKET_ERROR) {

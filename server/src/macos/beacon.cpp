@@ -3,6 +3,7 @@
 #include "stylus_cast/protocol.hpp"
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -91,6 +92,7 @@ void Beacon::run() {
         std::perror("[Beacon] Failed to create UDP broadcast socket");
         return;
     }
+    ::fcntl(sock, F_SETFD, FD_CLOEXEC); // keep it out of the adb processes the server starts
     const int enable = 1;
     if (::setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &enable, sizeof(enable)) < 0) {
         std::perror("[Beacon] setsockopt(SO_BROADCAST) failed");

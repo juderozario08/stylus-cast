@@ -80,6 +80,22 @@ bool setNonBlocking(
 #endif
 }
 
+// Child processes (adb, and the adb daemon it starts, which outlives this server) must not
+// inherit our sockets, or they keep port 9000 bound after the server exits.
+void keepOutOfChildProcesses(
+#ifdef _WIN32
+    SOCKET s
+#else
+    int s
+#endif
+) {
+#ifdef _WIN32
+    ::SetHandleInformation(reinterpret_cast<HANDLE>(s), HANDLE_FLAG_INHERIT, 0);
+#else
+    ::fcntl(s, F_SETFD, FD_CLOEXEC);
+#endif
+}
+
 bool wouldBlock() {
 #ifdef _WIN32
     return ::WSAGetLastError() == WSAEWOULDBLOCK;
@@ -179,6 +195,7 @@ bool Server::open() {
             printSocketError("Failed to create UDP socket");
             return false;
         }
+        keepOutOfChildProcesses(udpSocket_);
 #ifdef _WIN32
         const BOOL reuse = TRUE;
         ::setsockopt(udpSocket_, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
@@ -225,6 +242,7 @@ bool Server::open() {
             printSocketError("Failed to create USB/TCP listen socket");
             return false;
         }
+        keepOutOfChildProcesses(tcpListenSocket_);
 #ifdef _WIN32
         const BOOL reuse = TRUE;
         ::setsockopt(tcpListenSocket_, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
@@ -364,6 +382,7 @@ void Server::acceptTcp() {
         if (conn == INVALID_SOCK) {
             return;
         }
+        keepOutOfChildProcesses(conn);
 
         if (tcpClientSocket_ != INVALID_SOCK) {
             closeTcpClient();

@@ -25,6 +25,8 @@ namespace {
 
 constexpr int ADB_POLL_MS    = 1500;
 constexpr int ADB_TIMEOUT_MS = 1500;
+// Starting the adb daemon from cold takes about 3 s; killing it sooner means it never comes up.
+constexpr int ADB_START_TIMEOUT_MS = 15000;
 
 #ifdef _WIN32
 
@@ -322,11 +324,20 @@ void AdbBridge::run() {
         return;
     }
 
-    const std::string portArg = "tcp:" + std::to_string(port_);
-    bool              active  = false;
+    const std::string portArg       = "tcp:" + std::to_string(port_);
+    bool              active        = false;
+    bool              daemonStarted = false;
 
     while (running_.load(std::memory_order_relaxed)) {
         if (!usbClientConnected_.load(std::memory_order_relaxed)) {
+            // Instant when the daemon is already running.
+            if (!daemonStarted) {
+#ifdef _WIN32
+                daemonStarted = runAdbCommand(adbExe, L"start-server", nullptr, ADB_START_TIMEOUT_MS);
+#else
+                daemonStarted = runAdbCommand(adbExe, {"start-server"}, nullptr, ADB_START_TIMEOUT_MS);
+#endif
+            }
 #ifdef _WIN32
             const std::wstring wPort = utf8ToWide(portArg);
             bool               ok    = runAdbCommand(adbExe, L"reverse " + wPort + L" " + wPort, nullptr, ADB_TIMEOUT_MS);
@@ -356,6 +367,9 @@ void AdbBridge::run() {
                 }
             }
 #endif
+            if (!ok) {
+                daemonStarted = false; // the daemon may have been killed; check again next time
+            }
             if (ok && !active) {
                 active = true;
                 std::cout << "[USB] ADB reverse active on tcp:" << port_ << " (ready for USB cable)" << std::endl;
