@@ -5,7 +5,7 @@
 
 namespace stylus_cast {
 
-// One-time OS initialization/cleanup (DPI awareness & Winsock on Windows; SIGPIPE ignore on macOS).
+// One-time OS initialization/cleanup (DPI awareness & Winsock on Windows; SIGPIPE ignore on macOS and Linux).
 bool platformInit();
 void platformCleanup();
 void installSignalHandlers(std::atomic<bool>& running);

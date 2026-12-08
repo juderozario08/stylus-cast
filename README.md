@@ -1,14 +1,15 @@
-# Stylus-Cast: Ultra-Low-Latency Samsung S-Pen to macOS & Windows Digitizer
+# Stylus-Cast: Ultra-Low-Latency Samsung S-Pen to macOS, Windows & Linux Digitizer
 
-Stylus-Cast turns a Samsung Galaxy phone with an S-Pen into an offline, zero-loss USB or low-latency wireless absolute-coordinate Wacom-style drawing and handwriting tablet for macOS and Windows.
+Stylus-Cast turns a Samsung Galaxy phone with an S-Pen into an offline, zero-loss USB or low-latency wireless absolute-coordinate Wacom-style drawing and handwriting tablet for macOS, Windows and Linux.
 
 - **Zero-Loss USB Mode (No Hotspot Required):** Plug in a USB cable with USB Debugging enabled. The server automatically sets up `adb reverse` and receives stylus packets over a `TCP_NODELAY` USB stream (`Lost: 0`) with no Wi-Fi or Mobile Hotspot needed.
 - **Direct Wireless Fallback (5 GHz Mobile Hotspot):** When unplugged, uses a direct **5 GHz Mobile Hotspot** (or LAN) with 16-byte little-endian UDP datagrams and 1 Hz discovery beacons.
 - **240Hz–360Hz S-Pen Capture:** Requests unbuffered stylus dispatch (`requestUnbufferedDispatch(SOURCE_STYLUS)`), rejects palm and finger touches (`TOOL_TYPE_STYLUS` / `TOOL_TYPE_ERASER`), unrolls every historical `MotionEvent` sample (`0 until event.historySize`), and streams packets from a zero-allocation lock-free ring buffer.
-- **Even Strokes & Unified Server Pipeline:** A single cross-platform `server/` codebase runs the exact same jitter buffer, parabolic gap interpolation, One Euro stroke smoother, and press/drag/release state machine on both macOS and Windows. The defaults are the best settings, so no options are needed: over USB nothing is held back, over Wi-Fi a small delay (6–45 ms, adjusted automatically) hides network jitter, and light smoothing is on for both. `--delay` and `--smooth` are only manual overrides.
+- **Even Strokes & Unified Server Pipeline:** A single cross-platform `server/` codebase runs the exact same jitter buffer, parabolic gap interpolation, One Euro stroke smoother, and press/drag/release state machine on macOS, Windows and Linux. The defaults are the best settings, so no options are needed: over USB nothing is held back, over Wi-Fi a small delay (6–45 ms, adjusted automatically) hides network jitter, and light smoothing is on for both. `--delay` and `--smooth` are only manual overrides.
 - **Native Stylus Input:**
   - **macOS:** Injects CoreGraphics `CGEvent` events with `kCGEventMouseSubtypeTabletPoint`, `kCGMouseEventPressure`, `kCGTabletEventPointPressure`, `kCGTabletEventTiltX`, and `kCGTabletEventTiltY` at `kCGHIDEventTap` (with zero local event suppression delay), plus tablet proximity events so apps can tell the pen tip from the eraser.
   - **Windows:** Injects native Windows Ink `PT_PEN` pointer events (`CreateSyntheticPointerDevice2` / `InjectSyntheticPointerInput`, Windows 10 1809+) with 1024-level pressure, `tiltX`/`tiltY`, hover, barrel button right-click/right-drag, and inverted eraser flags. Holding the barrel button when the pen touches down makes that stroke a right-click/right-drag.
+  - **Linux (X11 & Wayland):** Creates a virtual pen tablet through `/dev/uinput` (`BTN_TOOL_PEN` / `BTN_TOOL_RUBBER`, `BTN_TOUCH`, `BTN_STYLUS`, `ABS_X`/`ABS_Y` at 1/16-pixel precision, 4096-level `ABS_PRESSURE`, `ABS_TILT_X`/`ABS_TILT_Y`), so libinput, X11 and every Wayland compositor (GNOME, KDE Plasma, Hyprland, Sway, …) see a real drawing tablet with hover, pressure, tilt and a separate eraser tool. Holding the barrel button when the pen touches down makes that stroke a right-click/right-drag (`BTN_STYLUS`). Displays are read from the compositor's own layout (Wayland `xdg-output`), from XRandR on X11, or from the kernel (DRM) without a display server.
 
 ---
 
@@ -17,7 +18,7 @@ Stylus-Cast turns a Samsung Galaxy phone with an S-Pen into an offline, zero-los
 ```text
 .
 ├── server/
-│   ├── CMakeLists.txt           # Unified macOS & Windows CMake build
+│   ├── CMakeLists.txt           # Unified macOS, Windows & Linux CMake build
 │   ├── Makefile                 # Thin cross-platform wrapper around CMake
 │   ├── include/stylus_cast/     # Public headers
 │   ├── src/
@@ -33,8 +34,11 @@ Stylus-Cast turns a Samsung Galaxy phone with an S-Pen into an offline, zero-los
 │   │   ├── pen_state.cpp        # Press/drag/release state machine
 │   │   ├── display.cpp          # Shared letterboxing calculation
 │   │   ├── trace.cpp            # Optional CSV recording
-│   │   ├── macos/               # macOS CoreGraphics, Mach RT, kqueue/ifaddrs backend
+│   │   ├── posix/               # Shared macOS & Linux ifaddrs broadcast beacon
+│   │   ├── macos/               # macOS CoreGraphics, Mach RT, kqueue backend
+│   │   ├── linux/               # Linux uinput tablet, Wayland/XRandR/DRM displays, SCHED_FIFO, epoll backend
 │   │   └── windows/             # Windows Ink PT_PEN, DPI/Monitor, IP Helper, QPC backend
+│   ├── linux/                   # udev rule & module config giving the desktop user /dev/uinput
 │   └── tests/                   # Cross-platform unit & transport tests
 ├── android-client/
 │   ├── gradlew, gradle/         # Gradle 8.14.3 wrapper
@@ -77,6 +81,31 @@ ctest --test-dir build --output-on-failure
 ```
 
 **macOS Accessibility Permission:** CoreGraphics `CGEventPost(kCGHIDEventTap, ...)` requires Accessibility authorization in **System Settings > Privacy & Security > Accessibility** (for your terminal app or `stylus-cast-server`). Run `./stylus-cast-server --prompt-accessibility` to trigger the prompt automatically.
+
+#### Linux (X11 or Wayland)
+Needs a C++17 compiler, `cmake` and `make` (e.g. `sudo apt install build-essential cmake`, `sudo dnf install gcc-c++ cmake make`, `sudo pacman -S base-devel cmake`). No X11 or Wayland development packages are needed: those libraries are loaded at run time.
+```bash
+cd server
+make
+make test
+sudo make install-udev   # once: lets your desktop user create the virtual pen tablet
+./stylus-cast-server --stats
+```
+Or directly with CMake:
+```bash
+cd server
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/stylus-cast-server --stats
+```
+
+**Linux Notes:**
+- **Input permission (`/dev/uinput`):** The pen is injected through a virtual tablet, which normally only root may create. `sudo make install-udev` (run once from `server/`) loads the `uinput` module, loads it at every boot, and installs a udev rule giving the user logged in at the desktop access to `/dev/uinput`, much like granting Accessibility on macOS. The server prints these steps if access is missing. Running the server with `sudo` also works but is not recommended.
+- **Displays & multiple monitors:** `--list-displays` shows the compositor's layout. The tablet covers the whole desktop and the server places the pen on the chosen `--display`, so leave the compositor's tablet mapping at its default (all monitors), e.g. Hyprland `input:tablet:output` empty, GNOME *Settings > Wacom Tablet* "Map to Monitor" unset, KDE *Drawing Tablet* "Map to screen" all screens.
+- **Firewall:** For wireless mode, allow UDP ports `9000` and `9001` if a firewall is active (e.g. `sudo ufw allow 9000:9001/udp` or `sudo firewall-cmd --add-port=9000-9001/udp`). USB mode uses local loopback via ADB and needs no firewall rules or Wi-Fi.
+- **Real-time priority (optional):** For the most even timing the playout thread asks for `SCHED_FIFO`; without permission it prints a warning and runs at normal priority, which works fine. To allow it, give your user an rtprio limit (e.g. membership of the `realtime` or `audio` group on many distributions).
+- **adb:** Found in `PATH`, `$ANDROID_HOME`, `~/Android/Sdk` or the distribution package (`android-tools` / `adb`).
 
 #### Windows (Windows 10 1809+ / Windows 11)
 With `make` (uses Ninja + `g++` by default):
@@ -132,7 +161,7 @@ stylus-cast-server [options]
 2. Connect your Samsung Galaxy phone over USB with **USB Debugging** enabled and install the app (`adb install -r dist/stylus-cast-debug.apk`).
 
 ### 3. Connect Over USB (Recommended — Zero Packet Loss, No Hotspot Needed)
-1. Plug your Samsung Galaxy phone into your Mac or Windows PC via USB (with **USB Debugging** enabled; Wi-Fi and Mobile Hotspot can be turned **OFF**).
+1. Plug your Samsung Galaxy phone into your Mac, Windows or Linux PC via USB (with **USB Debugging** enabled; Wi-Fi and Mobile Hotspot can be turned **OFF**).
 2. Start `stylus-cast-server` on your computer. The server automatically runs `adb reverse tcp:9000 tcp:9000` and prints:
    ```text
    [USB] ADB reverse active on tcp:9000 (ready for USB cable)

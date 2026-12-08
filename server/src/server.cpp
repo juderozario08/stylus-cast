@@ -10,9 +10,14 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <netinet/tcp.h>
-#include <sys/event.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/epoll.h>
+#include <sys/timerfd.h>
+#else
+#include <sys/event.h>
+#endif
 #endif
 
 #include <algorithm>
@@ -122,6 +127,32 @@ std::string formatIpv4(const in_addr& addr) {
     return text;
 }
 
+#ifndef _WIN32
+// Readiness notification for one socket on the kqueue (macOS) or epoll (Linux) queue.
+bool watchReadable(int queue, int fd) {
+#ifdef __linux__
+    epoll_event readable{};
+    readable.events  = EPOLLIN;
+    readable.data.fd = fd;
+    return ::epoll_ctl(queue, EPOLL_CTL_ADD, fd, &readable) == 0;
+#else
+    struct kevent readable {};
+    EV_SET(&readable, static_cast<uintptr_t>(fd), EVFILT_READ, EV_ADD, 0, 0, nullptr);
+    return ::kevent(queue, &readable, 1, nullptr, 0, nullptr) == 0;
+#endif
+}
+
+void unwatch(int queue, int fd) {
+#ifdef __linux__
+    ::epoll_ctl(queue, EPOLL_CTL_DEL, fd, nullptr);
+#else
+    struct kevent removeEv {};
+    EV_SET(&removeEv, static_cast<uintptr_t>(fd), EVFILT_READ, EV_DELETE, 0, 0, nullptr);
+    ::kevent(queue, &removeEv, 1, nullptr, 0, nullptr);
+#endif
+}
+#endif
+
 } // namespace
 
 Server::Server(const ServerConfig& config, ScreenRect activeRect, ScreenRect monitorBounds, uintptr_t targetMonitor)
@@ -149,6 +180,11 @@ Server::~Server() {
     if (queue_ >= 0) {
         ::close(queue_);
     }
+#ifdef __linux__
+    if (timerFd_ >= 0) {
+        ::close(timerFd_);
+    }
+#endif
 #endif
     closeSock(tcpListenSocket_);
     closeSock(udpSocket_);
@@ -172,7 +208,19 @@ bool Server::open() {
         return false;
     }
 
-#ifndef _WIN32
+#ifdef __linux__
+    queue_ = ::epoll_create1(EPOLL_CLOEXEC);
+    if (queue_ < 0) {
+        std::perror("Failed to create epoll");
+        return false;
+    }
+    // Playout wake-ups: a high-resolution one-shot timer watched alongside the sockets.
+    timerFd_ = ::timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+    if (timerFd_ < 0 || !watchReadable(queue_, timerFd_)) {
+        std::perror("Failed to create playout timer");
+        return false;
+    }
+#elif !defined(_WIN32)
     queue_ = ::kqueue();
     if (queue_ < 0) {
         std::perror("Failed to create kqueue");
@@ -227,9 +275,7 @@ bool Server::open() {
             return false;
         }
 #else
-        struct kevent readable {};
-        EV_SET(&readable, static_cast<uintptr_t>(udpSocket_), EVFILT_READ, EV_ADD, 0, 0, nullptr);
-        if (::kevent(queue_, &readable, 1, nullptr, 0, nullptr) < 0) {
+        if (!watchReadable(queue_, udpSocket_)) {
             std::perror("Failed to watch UDP socket");
             return false;
         }
@@ -277,9 +323,7 @@ bool Server::open() {
             return false;
         }
 #else
-        struct kevent readable {};
-        EV_SET(&readable, static_cast<uintptr_t>(tcpListenSocket_), EVFILT_READ, EV_ADD, 0, 0, nullptr);
-        if (::kevent(queue_, &readable, 1, nullptr, 0, nullptr) < 0) {
+        if (!watchReadable(queue_, tcpListenSocket_)) {
             std::perror("Failed to watch TCP listen socket");
             return false;
         }
@@ -339,6 +383,18 @@ void Server::waitForWork() {
     }
     handles[count++] = timer_;
     ::WaitForMultipleObjects(count, handles, FALSE, INFINITE);
+#elif defined(__linux__)
+    itimerspec due{};
+    due.it_value.tv_sec  = static_cast<time_t>(waitUs / 1'000'000);
+    due.it_value.tv_nsec = static_cast<long>((waitUs % 1'000'000) * 1000);
+    ::timerfd_settime(timerFd_, 0, &due, nullptr);
+
+    epoll_event events[4]{};
+    ::epoll_wait(queue_, events, 4, -1);
+    uint64_t expirations = 0;
+    // Clear the timer so it does not keep the level-triggered epoll awake.
+    while (::read(timerFd_, &expirations, sizeof(expirations)) > 0) {
+    }
 #else
     struct kevent timer {};
     // NOTE_CRITICAL opts out of timer coalescing.
@@ -405,11 +461,11 @@ void Server::acceptTcp() {
 #else
         const int one = 1;
         ::setsockopt(conn, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+#ifdef SO_NOSIGPIPE
         ::setsockopt(conn, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
         ::setsockopt(conn, SOL_SOCKET, SO_RCVBUF, &RECEIVE_BUFFER_BYTES, sizeof(RECEIVE_BUFFER_BYTES));
-        struct kevent readable {};
-        EV_SET(&readable, static_cast<uintptr_t>(conn), EVFILT_READ, EV_ADD, 0, 0, nullptr);
-        if (::kevent(queue_, &readable, 1, nullptr, 0, nullptr) < 0) {
+        if (!watchReadable(queue_, conn)) {
             closeSock(conn);
             continue;
         }
@@ -435,9 +491,7 @@ void Server::closeTcpClient() {
         ::WSAResetEvent(tcpClientEvent_);
     }
 #else
-    struct kevent removeEv {};
-    EV_SET(&removeEv, static_cast<uintptr_t>(tcpClientSocket_), EVFILT_READ, EV_DELETE, 0, 0, nullptr);
-    ::kevent(queue_, &removeEv, 1, nullptr, 0, nullptr);
+    unwatch(queue_, tcpClientSocket_);
 #endif
     closeSock(tcpClientSocket_);
     tcpBufLen_ = 0;

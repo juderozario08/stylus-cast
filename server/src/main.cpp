@@ -37,6 +37,9 @@ void printBanner(const stylus_cast::ServerConfig& config, const stylus_cast::Scr
 #ifdef _WIN32
     const char* title       = " Stylus-Cast Windows Server Started\n";
     const char* nativeMode  = "Windows Ink Synthetic Pen (PT_PEN)";
+#elif defined(__linux__)
+    const char* title       = " Stylus-Cast Linux Server Started\n";
+    const char* nativeMode  = "uinput Virtual Tablet (BTN_TOOL_PEN)";
 #else
     const char* title       = " Stylus-Cast macOS Server Started\n";
     const char* nativeMode  = "CoreGraphics HID Event Tap";

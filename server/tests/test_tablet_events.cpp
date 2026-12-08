@@ -3,8 +3,12 @@
 #include "stylus_cast/display.hpp"
 #include "stylus_cast/tablet_events.hpp"
 
+#include <cstdlib>
+
 #ifdef __APPLE__
 #include <IOKit/hidsystem/IOLLEvent.h>
+#elif defined(__linux__)
+#include <linux/input-event-codes.h>
 #endif
 
 namespace stylus_cast::test {
@@ -64,6 +68,41 @@ void dragCarriesPressureAndTilt(double pressure) {
     CHECK(isNear(doubleField(e, kCGTabletEventTiltY), -0.5));
     CHECK(CGEventGetIntegerValueField(e, kCGMouseEventSubtype) == kCGEventMouseSubtypeTabletPoint);
     CFRelease(e);
+}
+
+#elif defined(__linux__)
+
+constexpr TabletPoint AT = {10, 20};
+
+// Value of the last event with this type and code, or -1 if the frame has none.
+int32_t valueOf(const TabletFrame& frame, uint16_t type, uint16_t code) {
+    int32_t value = -1;
+    for (const TabletInput& in : frame) {
+        if (in.type == type && in.code == code) {
+            value = in.value;
+        }
+    }
+    return value;
+}
+
+bool endsWithSyn(const TabletFrame& frame) {
+    return frame.size() > 0 && frame[frame.size() - 1].type == EV_SYN && frame[frame.size() - 1].code == SYN_REPORT;
+}
+
+void dragCarriesPressureAndTilt(double pressure) {
+    PenSample s;
+    s.type     = PACKET_TYPE_MOVE;
+    s.pressure = pressure;
+    s.tiltX    = 0.5;
+    s.tiltY    = 0.5;
+    const TabletFrame f = buildTabletFrame({PenAction::Drag, PenButton::Left, false}, s, AT);
+    CHECK(endsWithSyn(f));
+    CHECK(valueOf(f, EV_ABS, ABS_X) == AT.x && valueOf(f, EV_ABS, ABS_Y) == AT.y);
+    const int32_t p = valueOf(f, EV_ABS, ABS_PRESSURE);
+    // Above libinput's 5% tip threshold, and rising with the sample pressure.
+    CHECK(p > TABLET_MAX_PRESSURE * 5 / 100 && p <= TABLET_MAX_PRESSURE);
+    CHECK(std::abs(p - static_cast<int32_t>(pressure * TABLET_MAX_PRESSURE)) < TABLET_MAX_PRESSURE / 15);
+    CHECK(valueOf(f, EV_ABS, ABS_TILT_X) == 45 && valueOf(f, EV_ABS, ABS_TILT_Y) == 45);
 }
 
 #endif
@@ -154,6 +193,48 @@ void tabletEventTests() {
     s.y             = 1.0;
     const CGPoint c = mapToScreen(s, {0, 0, 1440, 900});
     CHECK(c.x == 1439.0 && c.y == 899.0);
+
+#elif defined(__linux__)
+    dragCarriesPressureAndTilt(0.1);
+    dragCarriesPressureAndTilt(0.5);
+    dragCarriesPressureAndTilt(1.0);
+
+    // Proximity enter announces the tool in its own frame with zero pressure.
+    PenSample         s;
+    const TabletFrame prox = buildTabletFrame({PenAction::ProximityEnter, PenButton::Left, true}, s, AT);
+    CHECK(endsWithSyn(prox));
+    CHECK(valueOf(prox, EV_KEY, BTN_TOOL_RUBBER) == 1 && valueOf(prox, EV_KEY, BTN_TOOL_PEN) == -1);
+    CHECK(valueOf(prox, EV_ABS, ABS_PRESSURE) == 0 && valueOf(prox, EV_KEY, BTN_TOUCH) == -1);
+
+    // Hover carries position but no contact.
+    const TabletFrame hover = buildTabletFrame({PenAction::Hover, PenButton::Left, false}, s, AT);
+    CHECK(valueOf(hover, EV_ABS, ABS_X) == AT.x && valueOf(hover, EV_ABS, ABS_PRESSURE) == 0);
+    CHECK(valueOf(hover, EV_KEY, BTN_TOUCH) == -1);
+
+    // Press guarantees pressure above libinput's tip threshold even when sample pressure is 0.
+    const TabletFrame press = buildTabletFrame({PenAction::Press, PenButton::Left, false}, s, AT);
+    CHECK(valueOf(press, EV_KEY, BTN_TOUCH) == 1);
+    CHECK(valueOf(press, EV_ABS, ABS_PRESSURE) > TABLET_MAX_PRESSURE * 5 / 100);
+
+    const TabletFrame up = buildTabletFrame({PenAction::Release, PenButton::Left, false}, s, AT);
+    CHECK(valueOf(up, EV_KEY, BTN_TOUCH) == 0 && valueOf(up, EV_ABS, ABS_PRESSURE) == 0);
+
+    // A barrel-button stroke is the stylus button without tip contact (right-click / right-drag).
+    s.pressure                = 0.9;
+    const TabletFrame right   = buildTabletFrame({PenAction::Press, PenButton::Right, false}, s, AT);
+    CHECK(valueOf(right, EV_KEY, BTN_STYLUS) == 1 && valueOf(right, EV_KEY, BTN_TOUCH) == -1);
+    CHECK(valueOf(right, EV_ABS, ABS_PRESSURE) == 0);
+    const TabletFrame rightUp = buildTabletFrame({PenAction::Release, PenButton::Right, false}, s, AT);
+    CHECK(valueOf(rightUp, EV_KEY, BTN_STYLUS) == 0);
+
+    const TabletFrame leave = buildTabletFrame({PenAction::ProximityLeave, PenButton::Left, false}, s, AT);
+    CHECK(valueOf(leave, EV_KEY, BTN_TOOL_PEN) == 0 && valueOf(leave, EV_KEY, BTN_TOUCH) == 0);
+
+    // Screen mapping keeps the far edge inside the display.
+    s.x                 = 1.0;
+    s.y                 = 1.0;
+    const TabletPoint c = mapToScreen(s, {100, 0, 1440, 900});
+    CHECK(c.x == 1539 && c.y == 899);
 #endif
 
     // Shared letterboxing computation.

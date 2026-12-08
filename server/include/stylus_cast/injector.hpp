@@ -9,13 +9,16 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <ApplicationServices/ApplicationServices.h>
+#elif defined(__linux__)
+#include "stylus_cast/tablet_events.hpp"
 #endif
 
 #include <cstdint>
 
 namespace stylus_cast {
 
-// Checks and warns about platform-specific injection permissions (e.g., macOS Accessibility).
+// Checks and warns about platform-specific injection permissions (macOS Accessibility,
+// Linux /dev/uinput access).
 void checkPlatformPermissions(const ServerConfig& config);
 
 // Owns the pen state and injects native OS tablet/pen events.
@@ -69,6 +72,12 @@ private:
 #elif defined(__APPLE__)
     CGEventSourceRef source_ = nullptr;
     CGPoint          lastPoint_;
+#elif defined(__linux__)
+    void write(const TabletFrame& frame);
+
+    int         fd_            = -1; // /dev/uinput virtual tablet
+    bool        warnedWrite_   = false;
+    TabletPoint lastPoint_;
 #endif
 };
 

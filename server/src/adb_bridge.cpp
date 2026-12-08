@@ -180,6 +180,8 @@ std::string findAdbExecutable() {
     std::vector<std::string> candidates;
     if (const char* home = std::getenv("HOME")) {
         candidates.push_back(std::string(home) + "/Library/Android/sdk/platform-tools/adb");
+        candidates.push_back(std::string(home) + "/Android/Sdk/platform-tools/adb");
+        candidates.push_back(std::string(home) + "/Android/sdk/platform-tools/adb");
     }
     if (const char* androidHome = std::getenv("ANDROID_HOME")) {
         candidates.push_back(std::string(androidHome) + "/platform-tools/adb");
@@ -189,6 +191,9 @@ std::string findAdbExecutable() {
     }
     candidates.emplace_back("/opt/homebrew/bin/adb");
     candidates.emplace_back("/usr/local/bin/adb");
+    candidates.emplace_back("/usr/bin/adb");
+    candidates.emplace_back("/opt/android-sdk/platform-tools/adb");
+    candidates.emplace_back("/usr/lib/android-sdk/platform-tools/adb");
 
     for (const auto& candidate : candidates) {
         if (isExecutable(candidate)) {

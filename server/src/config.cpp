@@ -38,6 +38,10 @@ void printUsage(const char* program) {
     const char* platformTitle = "Stylus-Cast Windows Digitizer Server";
     const char* modeDesc      = "Windows Ink events";
     const char* displayWord   = "primary display";
+#elif defined(__linux__)
+    const char* platformTitle = "Stylus-Cast Linux Digitizer Server";
+    const char* modeDesc      = "uinput tablet events";
+    const char* displayWord   = "primary display";
 #else
     const char* platformTitle = "Stylus-Cast macOS Digitizer Server";
     const char* modeDesc      = "CGEvents";

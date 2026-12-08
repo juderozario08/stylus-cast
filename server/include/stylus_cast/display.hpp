@@ -15,7 +15,7 @@ struct ScreenRect {
 
 struct DisplayInfo {
     uint32_t    index        = 0;
-    uintptr_t   nativeHandle = 0; // HMONITOR on Windows, CGDirectDisplayID on macOS
+    uintptr_t   nativeHandle = 0; // HMONITOR on Windows, CGDirectDisplayID on macOS, RandR output on Linux
     std::string deviceName;
     ScreenRect  bounds      = {};
     uint32_t    pixelWidth  = 0;

@@ -68,7 +68,10 @@ private:
 #else
     using SocketHandle = int;
     static constexpr SocketHandle INVALID_SOCK = -1;
-    int queue_                                 = -1;
+    int queue_                                 = -1; // kqueue on macOS, epoll on Linux
+#ifdef __linux__
+    int timerFd_ = -1;
+#endif
 #endif
 
     SocketHandle udpSocket_       = INVALID_SOCK;

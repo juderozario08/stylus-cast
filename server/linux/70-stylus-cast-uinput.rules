@@ -1,0 +1,2 @@
+# Stylus-Cast: let the user logged in at the desktop create the virtual pen tablet.
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"

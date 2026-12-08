@@ -1,5 +1,5 @@
-# Thin wrapper: CMake is the single build definition for both Windows and macOS.
-.PHONY: all test clean
+# Thin wrapper: CMake is the single build definition for Windows, macOS and Linux.
+.PHONY: all test clean install-udev
 
 ifeq ($(OS),Windows_NT)
 GENERATOR ?= Ninja
@@ -23,6 +23,15 @@ all:
 
 clean:
 	rm -rf build stylus-cast-server compile_commands.json
+
+# Linux: lets the logged-in desktop user create the virtual pen tablet (/dev/uinput).
+# Run once with sudo: sudo make -C server install-udev
+install-udev:
+	modprobe uinput || true
+	install -D -m 644 linux/70-stylus-cast-uinput.rules /etc/udev/rules.d/70-stylus-cast-uinput.rules
+	install -D -m 644 linux/stylus-cast-uinput.conf /etc/modules-load.d/stylus-cast-uinput.conf
+	udevadm control --reload-rules
+	udevadm trigger --subsystem-match=misc --sysname-match=uinput
 endif
 
 test: all

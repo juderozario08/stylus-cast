@@ -1,8 +1,12 @@
 cmake_minimum_required(VERSION 3.16)
 project(StylusCastServer VERSION 1.2.0 LANGUAGES CXX)
 
-if(NOT WIN32 AND NOT APPLE)
-    message(FATAL_ERROR "Stylus-Cast server supports Windows and macOS.")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(LINUX TRUE)
+endif()
+
+if(NOT WIN32 AND NOT APPLE AND NOT LINUX)
+    message(FATAL_ERROR "Stylus-Cast server supports Windows, macOS and Linux.")
 endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -38,11 +42,19 @@ if(WIN32)
     )
 elseif(APPLE)
     set(STYLUS_CAST_PLATFORM_SOURCES
-        src/macos/beacon.cpp
+        src/posix/beacon.cpp
         src/macos/display.cpp
         src/macos/injector.cpp
         src/macos/realtime.cpp
         src/macos/tablet_events.cpp
+    )
+elseif(LINUX)
+    set(STYLUS_CAST_PLATFORM_SOURCES
+        src/posix/beacon.cpp
+        src/linux/display.cpp
+        src/linux/injector.cpp
+        src/linux/realtime.cpp
+        src/linux/tablet_events.cpp
     )
 endif()
 
@@ -74,6 +86,11 @@ elseif(APPLE)
         "-framework CoreFoundation"
         pthread
     )
+elseif(LINUX)
+    find_package(Threads REQUIRED)
+    target_compile_options(stylus-cast PUBLIC -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+    # X11/XRandR are loaded at run time (dlopen), so no X development packages are needed.
+    target_link_libraries(stylus-cast PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 
 add_executable(stylus-cast-server src/main.cpp)
