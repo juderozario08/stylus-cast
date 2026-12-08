@@ -77,6 +77,8 @@ if(WIN32)
         target_compile_options(stylus-cast PUBLIC /W4 /permissive- /utf-8)
     else()
         target_compile_options(stylus-cast PUBLIC -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+        # No MinGW runtime DLLs needed next to the installed .exe.
+        target_link_options(stylus-cast INTERFACE -static)
     endif()
     target_link_libraries(stylus-cast PUBLIC ws2_32 iphlpapi user32 winmm)
 elseif(APPLE)
@@ -95,6 +97,15 @@ endif()
 
 add_executable(stylus-cast-server src/main.cpp)
 target_link_libraries(stylus-cast-server PRIVATE stylus-cast)
+
+if(WIN32)
+    # The same server without a console window, which the installer starts at sign-in.
+    add_executable(stylus-cast-background WIN32 src/main.cpp)
+    target_link_libraries(stylus-cast-background PRIVATE stylus-cast)
+    if(MSVC)
+        target_link_options(stylus-cast-background PRIVATE /ENTRY:mainCRTStartup)
+    endif()
+endif()
 
 add_executable(stylus-cast-tests
     tests/main.cpp

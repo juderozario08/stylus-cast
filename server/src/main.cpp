@@ -7,6 +7,7 @@
 #include "stylus_cast/server.hpp"
 
 #include <atomic>
+#include <cstdio>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -87,6 +88,26 @@ int main(int argc, char* argv[]) {
         case ParseResult::Run:
             break;
     }
+
+    // Background launches (autostart) have no console: messages go to the log file.
+    if (!config.logPath.empty()) {
+        // Start a fresh log each launch; both streams append so neither overwrites the other.
+        if (std::FILE* fresh = std::fopen(config.logPath.c_str(), "w")) {
+            std::fclose(fresh);
+        }
+        if (std::freopen(config.logPath.c_str(), "a", stdout) == nullptr ||
+            std::freopen(config.logPath.c_str(), "a", stderr) == nullptr) {
+            platformCleanup();
+            return 1;
+        }
+    }
+    // Line by line, so a service log (journal, file) shows messages as they happen.
+#ifdef _WIN32
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
+    std::setvbuf(stdout, nullptr, _IOLBF, BUFSIZ);
+#endif
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
 
     const auto displays = enumerateDisplays();
     if (config.listDisplays) {

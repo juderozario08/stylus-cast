@@ -1,4 +1,4 @@
-.PHONY: all debug release server test clean env
+.PHONY: all debug release server install uninstall test clean env
 
 DIST_DIR    := dist
 CLIENT_DIR  := android-client
@@ -67,6 +67,13 @@ release:
 
 server:
 	$(MAKE) -C server
+
+# Release build of the server, installed for this user and started at every login.
+install:
+	$(MAKE) -C server install
+
+uninstall:
+	$(MAKE) -C server uninstall
 
 test:
 	$(MAKE) -C server test

@@ -63,6 +63,7 @@ void printUsage(const char* program) {
                  "  --no-usb               Disable USB/TCP listener and automatic ADB port forwarding\n"
                  "  --stats                Print packet rate, jitter and loss every 2 seconds\n"
                  "  --trace <file>         Record input and output timing to a CSV file for diagnosis\n"
+                 "  --log <file>           Write messages to this file instead of the console\n"
                  "  --verbose, -v          Log stylus Down/Up transitions, USB, and discovery events\n"
 #ifdef __APPLE__
                  "  --prompt-accessibility Prompt macOS System Settings if Accessibility is not granted\n"
@@ -176,6 +177,11 @@ std::string applyValue(const std::string& name, const std::string& value, Server
             return "a file path";
         }
         config.tracePath = value;
+    } else if (name == "--log") {
+        if (value.empty()) {
+            return "a file path";
+        }
+        config.logPath = value;
     } else {
         return "unknown";
     }

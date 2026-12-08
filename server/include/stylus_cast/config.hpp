@@ -18,6 +18,7 @@ struct ServerConfig {
     int64_t     delayUs             = JitterBuffer::AUTO_DELAY;
     int         smoothing           = StrokeSmoother::DEFAULT_LEVEL;
     std::string tracePath;
+    std::string logPath; // empty = console
     bool        listDisplays        = false;
     bool        showStats           = false;
     bool        verbose             = false;

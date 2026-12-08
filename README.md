@@ -38,7 +38,10 @@ Stylus-Cast turns a Samsung Galaxy phone with an S-Pen into an offline, zero-los
 │   │   ├── macos/               # macOS CoreGraphics, Mach RT, kqueue backend
 │   │   ├── linux/               # Linux uinput tablet, Wayland/XRandR/DRM displays, SCHED_FIFO, epoll backend
 │   │   └── windows/             # Windows Ink PT_PEN, DPI/Monitor, IP Helper, QPC backend
-│   ├── linux/                   # udev rule & module config giving the desktop user /dev/uinput
+│   ├── install/                 # `make install`: per-user install + start at login
+│   │   ├── linux/               # systemd user service / XDG autostart, /dev/uinput udev rule
+│   │   ├── macos/               # LaunchAgent
+│   │   └── windows/             # Sign-in Run entry for the windowless server, firewall rule
 │   └── tests/                   # Cross-platform unit & transport tests
 ├── android-client/
 │   ├── gradlew, gradle/         # Gradle 8.14.3 wrapper
@@ -88,7 +91,7 @@ Needs a C++17 compiler, `cmake` and `make` (e.g. `sudo apt install build-essenti
 cd server
 make
 make test
-sudo make install-udev   # once: lets your desktop user create the virtual pen tablet
+sudo make install-udev   # once (make install does this too): lets your desktop user create the virtual pen tablet
 ./stylus-cast-server --stats
 ```
 Or directly with CMake:
@@ -128,6 +131,24 @@ ctest --test-dir build --output-on-failure
 - **Windows Defender Firewall:** For wireless mode, allow `stylus-cast-server.exe` on Private/Public networks for UDP ports `9000` and `9001`. USB mode uses local loopback via ADB and does not need firewall rules or Wi-Fi.
 - **Elevated Apps (UIPI):** Normal desktop apps work without elevation. Run `stylus-cast-server.exe` as Administrator only if drawing into an elevated window.
 
+#### Install & Start Automatically at Login (Release Build)
+From the repository root (or `make install` inside `server/`), on any of the three systems:
+```bash
+make install     # Release build, installed for your user, started now and at every login
+make uninstall   # stop it and remove it again
+```
+Stop any copy you started by hand first, since only one server can use port 9000. The server starts when you log in to your desktop, not before, because it needs your desktop session to draw. Run `make install` again after pulling changes to update it.
+
+| | Installed to | Starts via | Logs | Stop / start |
+| --- | --- | --- | --- | --- |
+| **Linux** | `~/.local/bin/stylus-cast-server` | systemd user service `stylus-cast.service` (with your graphical session), plus an XDG autostart entry for desktops without one | `journalctl --user -u stylus-cast -f` | `systemctl --user stop/start stylus-cast` |
+| **macOS** | `~/Library/Application Support/StylusCast/` | LaunchAgent `com.styluscast.server` (restarted if it crashes) | `~/Library/Logs/StylusCast.log` | `launchctl bootout/bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.styluscast.server.plist` |
+| **Windows** | `%LOCALAPPDATA%\Programs\StylusCast\` | Sign-in entry (`HKCU\...\Run`) for `stylus-cast-background.exe`, the same server without a console window | `%LOCALAPPDATA%\StylusCast\stylus-cast.log` | Task Manager / `make install` |
+
+- **Linux:** the installer asks for your password once to grant `/dev/uinput` access (the same as `sudo make install-udev`). With GNOME, KDE Plasma or a compositor started through `uwsm`, nothing else is needed. With Hyprland or Sway started without `uwsm`, the installer prints the one `exec-once` / `exec` line to add to your compositor config.
+- **macOS:** allow `stylus-cast-server` under **System Settings > Privacy & Security > Accessibility** when asked. macOS ties this permission to the exact binary, so after each reinstall remove and re-add it there.
+- **Windows:** no administrator rights needed. For wireless mode, allow `stylus-cast-background.exe` when Windows Firewall asks, or run `make install` from an Administrator terminal to add the firewall rule automatically.
+
 #### CLI Options
 ```text
 stylus-cast-server [options]
@@ -145,6 +166,7 @@ stylus-cast-server [options]
   --no-usb               Disable USB/TCP listener and automatic ADB port forwarding
   --stats                Print packet rate, jitter and loss every 2 seconds
   --trace <file>         Record input and output timing to a CSV file for diagnosis
+  --log <file>           Write messages to this file instead of the console
   --verbose, -v          Log stylus Down/Up transitions, USB, and discovery events
   --prompt-accessibility (macOS) Prompt System Settings if Accessibility is not granted
   --dry-run              Receive and validate packets without injecting OS events
